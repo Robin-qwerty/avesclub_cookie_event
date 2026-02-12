@@ -1,0 +1,46 @@
+name: CookieEvent
+version: '1.0.0'
+main: com.cookieevent.CookieEventPlugin
+api-version: '1.21'
+author: CookieEvent
+description: Cookie collection event plugin
+
+commands:
+  team:
+    description: Team management commands
+    usage: /team <create|join|leave|sethome|home|info>
+    aliases: [t]
+  cookie:
+    description: Cookie statistics
+    usage: /cookie [team|player]
+    aliases: [c]
+  accept:
+    description: Accept a team invite
+    usage: /accept <teamname>
+  cookieadmin:
+    description: Admin commands for cookie event
+    usage: /cookieadmin <setgoal|kick|tphome>
+    aliases: [ca]
+  shop:
+    description: Cookie shop
+    usage: /shop [list|buy <item>]
+    aliases: [s]
+  help:
+    description: Show help information
+    usage: /help
+  discord:
+    description: Show Discord server link
+    usage: /discord
+    aliases: [dc]
+
+permissions:
+  cookieevent.admin:
+    description: Admin permissions for cookie event
+    default: op
+  cookieevent.cookies:
+    description: Permission to add/remove cookies from teams
+    default: op
+  cookieevent.reload:
+    description: Permission to reload plugin config
+    default: op
+

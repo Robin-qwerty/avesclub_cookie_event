@@ -1,0 +1,22 @@
+# Cookie Event Plugin Configuration
+
+# Cookie goal for the bossbar
+goal: 10000
+
+# Discord server link
+discord: "https://discord.gg/example"
+
+# Help message (use & for color codes)
+help:
+  - "&6=== Cookie Event Help ==="
+  - "&eCollect as many cookies as possible!"
+  - "&7Cookies in your inventory are automatically counted."
+  - ""
+  - "&aCommands:"
+  - "&e/team create <name> &7- Create a team"
+  - "&e/team join <name> &7- Join a team"
+  - "&e/team info &7- View team information"
+  - "&e/shop &7- Open the cookie shop"
+  - "&e/cookie &7- Check your cookie count"
+  - "&e/discord &7- Join our Discord server"
+

@@ -48,7 +48,17 @@ public class ShopManager {
         if (config.contains("items")) {
             for (String key : config.getConfigurationSection("items").getKeys(false)) {
                 String path = "items." + key;
-                Material material = Material.valueOf(config.getString(path + ".material", "WHEAT_SEEDS"));
+                String materialStr = config.getString(path + ".material", "WHEAT_SEEDS");
+                
+                // Try to parse material, skip if invalid
+                Material material;
+                try {
+                    material = Material.valueOf(materialStr.toUpperCase());
+                } catch (IllegalArgumentException e) {
+                    plugin.getLogger().warning("Invalid material '" + materialStr + "' in shop.yml for item '" + key + "'. Skipping this item.");
+                    continue;
+                }
+                
                 int amount = config.getInt(path + ".amount", 1);
                 int price = config.getInt(path + ".price", 10);
                 int slot = config.getInt(path + ".slot", -1); // -1 means auto-place

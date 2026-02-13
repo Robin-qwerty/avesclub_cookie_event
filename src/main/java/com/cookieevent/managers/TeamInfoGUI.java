@@ -29,7 +29,10 @@ public class TeamInfoGUI {
             player.sendMessage(ChatColor.RED + "You are not in a team!");
             return;
         }
-        
+        openTeamInfoGUI(player, team);
+    }
+    
+    public void openTeamInfoGUI(Player player, Team team) {
         int teamCookies = cookieTracker.getTeamCookies(team.getName());
         Inventory gui = Bukkit.createInventory(null, 54, ChatColor.GOLD + "Team Info: " + team.getName());
         

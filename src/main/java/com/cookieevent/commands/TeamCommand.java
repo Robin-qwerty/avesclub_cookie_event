@@ -13,6 +13,8 @@ import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 
+import java.util.UUID;
+
 public class TeamCommand implements CommandExecutor {
     private final TeamManager teamManager;
     private final CookieTracker cookieTracker;
@@ -114,6 +116,11 @@ public class TeamCommand implements CommandExecutor {
             if (team != null) {
                 cookieTracker.onPlayerJoinTeam(player, team);
             }
+            
+            // Update display name and scoreboard
+            plugin.getDisplayNameManager().updateDisplayName(player);
+            plugin.getScoreboardManager().invalidateCache(player);
+            plugin.getScoreboardManager().updateScoreboard(player);
         } else {
             if (teamManager.getPlayerTeam(player) != null) {
                 player.sendMessage(ChatColor.RED + "You are already in a team! Leave it first.");
@@ -160,6 +167,22 @@ public class TeamCommand implements CommandExecutor {
             // Transfer player cookies to team
             cookieTracker.onPlayerJoinTeam(player, team);
             
+            // Update display names and scoreboards for affected players
+            plugin.getDisplayNameManager().updateDisplayName(player);
+            plugin.getScoreboardManager().invalidateCache(player);
+            plugin.getScoreboardManager().updateScoreboard(player);
+            
+            // Update other team members' scoreboards to show new member
+            for (UUID memberId : team.getMembers()) {
+                if (!memberId.equals(player.getUniqueId())) {
+                    Player member = org.bukkit.Bukkit.getPlayer(memberId);
+                    if (member != null && member.isOnline()) {
+                        plugin.getScoreboardManager().invalidateCache(member);
+                        plugin.getScoreboardManager().updateScoreboard(member);
+                    }
+                }
+            }
+            
             // Update all display names so everyone sees the change
             plugin.getDisplayNameManager().updateAllDisplayNames();
         } else {
@@ -181,6 +204,23 @@ public class TeamCommand implements CommandExecutor {
         if (teamManager.leaveTeam(player)) {
             player.sendMessage(ChatColor.YELLOW + "You left the team!");
             cookieTracker.onPlayerLeaveTeam(player);
+            
+            // Update display name and scoreboard for player
+            plugin.getDisplayNameManager().updateDisplayName(player);
+            plugin.getScoreboardManager().invalidateCache(player);
+            plugin.getScoreboardManager().updateScoreboard(player);
+            
+            // Update remaining team members' scoreboards
+            Team oldTeam = teamManager.getTeam(team.getName());
+            if (oldTeam != null) {
+                for (UUID memberId : oldTeam.getMembers()) {
+                    Player member = org.bukkit.Bukkit.getPlayer(memberId);
+                    if (member != null && member.isOnline()) {
+                        plugin.getScoreboardManager().invalidateCache(member);
+                        plugin.getScoreboardManager().updateScoreboard(member);
+                    }
+                }
+            }
             
             // Update all display names so everyone sees the change
             plugin.getDisplayNameManager().updateAllDisplayNames();

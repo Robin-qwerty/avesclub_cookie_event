@@ -43,4 +43,22 @@ permissions:
   cookieevent.reload:
     description: Permission to reload plugin config
     default: op
+  cookieevent.badwords.bypass:
+    description: Bypass bad words filter
+    default: op
+  cookieevent.admin.setgoal:
+    description: Permission to set cookie goal
+    default: op
+  cookieevent.admin.kick:
+    description: Permission to kick players from teams
+    default: op
+  cookieevent.admin.tphome:
+    description: Permission to teleport to team homes
+    default: op
+  cookieevent.admin.addcookies:
+    description: Permission to add cookies to teams
+    default: op
+  cookieevent.admin.removecookies:
+    description: Permission to remove cookies from teams
+    default: op
 

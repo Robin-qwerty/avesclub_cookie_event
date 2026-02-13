@@ -9,29 +9,79 @@ import org.bukkit.scoreboard.Scoreboard;
 public class DisplayNameManager {
     private final TeamManager teamManager;
     private static final String TEAM_PREFIX = "cookie_team_";
+    private final java.util.Map<Player, String> cachedTeamNames; // Cache player's team name
     
     public DisplayNameManager(TeamManager teamManager) {
         this.teamManager = teamManager;
+        this.cachedTeamNames = new java.util.HashMap<>();
     }
     
     public void updateDisplayName(Player player) {
-        // Update this player's display name and add them to all other players' scoreboards
+        // Get current team
         Team team = teamManager.getPlayerTeam(player);
+        String currentTeamName = team != null ? team.getName() : null;
         
-        // Update this player's own display name
-        player.setDisplayName(team != null ? 
-            ChatColor.GOLD + "[" + team.getName() + "] " + ChatColor.RESET + player.getName() : null);
-        player.setPlayerListName(team != null ? 
-            ChatColor.GOLD + "[" + team.getName() + "] " + ChatColor.RESET + player.getName() : null);
+        // Check if team has changed
+        String cachedTeamName = cachedTeamNames.get(player);
+        boolean teamChanged = !java.util.Objects.equals(currentTeamName, cachedTeamName);
         
-        // Update all other players' scoreboards to show this player's team
-        for (Player otherPlayer : Bukkit.getOnlinePlayers()) {
-            if (otherPlayer.equals(player)) {
-                continue; // Skip self
+        // Always update cache
+        if (currentTeamName != null) {
+            cachedTeamNames.put(player, currentTeamName);
+        } else {
+            cachedTeamNames.remove(player);
+        }
+        
+        // Always set display names to ensure they're visible (even if team hasn't changed)
+        String displayName = team != null ? 
+            ChatColor.GOLD + "[" + team.getName() + "] " + ChatColor.RESET + player.getName() : null;
+        String listName = team != null ? 
+            ChatColor.GOLD + "[" + team.getName() + "] " + ChatColor.RESET + player.getName() : null;
+        
+        player.setDisplayName(displayName);
+        player.setPlayerListName(listName);
+        
+        // Always update all other players' scoreboards to ensure team names are visible
+        // Only skip if team hasn't changed AND all scoreboards are already set correctly
+        if (teamChanged || shouldUpdateScoreboards(player, team)) {
+            for (Player otherPlayer : Bukkit.getOnlinePlayers()) {
+                if (otherPlayer.equals(player)) {
+                    continue; // Skip self
+                }
+                
+                updatePlayerInScoreboard(otherPlayer, player, team);
+            }
+        }
+    }
+    
+    private boolean shouldUpdateScoreboards(Player player, Team team) {
+        // Check if any viewer's scoreboard doesn't have this player's team set correctly
+        for (Player viewer : Bukkit.getOnlinePlayers()) {
+            if (viewer.equals(player)) {
+                continue;
             }
             
-            updatePlayerInScoreboard(otherPlayer, player, team);
+            Scoreboard scoreboard = viewer.getScoreboard();
+            if (scoreboard == null) {
+                return true; // Scoreboard missing, need to update
+            }
+            
+            if (team != null) {
+                String teamId = TEAM_PREFIX + team.getName().toLowerCase().replace(" ", "_");
+                org.bukkit.scoreboard.Team scoreboardTeam = scoreboard.getTeam(teamId);
+                if (scoreboardTeam == null || !scoreboardTeam.hasEntry(player.getName())) {
+                    return true; // Team not set correctly, need to update
+                }
+            } else {
+                // Player has no team, check if they're in any team
+                for (org.bukkit.scoreboard.Team scoreboardTeam : scoreboard.getTeams()) {
+                    if (scoreboardTeam.hasEntry(player.getName())) {
+                        return true; // Player is in a team but shouldn't be, need to update
+                    }
+                }
+            }
         }
+        return false; // All scoreboards are correct
     }
     
     private void updatePlayerInScoreboard(Player viewer, Player target, Team team) {
@@ -69,22 +119,13 @@ public class DisplayNameManager {
     }
     
     public void updateAllDisplayNames() {
-        // Update all players' display names and ensure all scoreboards are synced
+        // Always update all display names to ensure they're visible
         for (Player player : Bukkit.getOnlinePlayers()) {
-            Team team = teamManager.getPlayerTeam(player);
-            
-            // Update player's own display name
-            player.setDisplayName(team != null ? 
-                ChatColor.GOLD + "[" + team.getName() + "] " + ChatColor.RESET + player.getName() : null);
-            player.setPlayerListName(team != null ? 
-                ChatColor.GOLD + "[" + team.getName() + "] " + ChatColor.RESET + player.getName() : null);
-            
-            // Update this player in all other players' scoreboards
-            for (Player otherPlayer : Bukkit.getOnlinePlayers()) {
-                if (!otherPlayer.equals(player)) {
-                    updatePlayerInScoreboard(otherPlayer, player, team);
-                }
-            }
+            updateDisplayName(player);
         }
+    }
+    
+    public void invalidateCache(Player player) {
+        cachedTeamNames.remove(player);
     }
 }

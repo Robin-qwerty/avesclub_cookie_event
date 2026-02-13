@@ -59,6 +59,25 @@ public class ConfigManager {
                 "&e/discord &7- Join our Discord server"
             });
         }
+        
+        // Spawn protection
+        if (!config.contains("spawn.corner1")) {
+            config.set("spawn.corner1.world", "world");
+            config.set("spawn.corner1.x", 0);
+            config.set("spawn.corner1.y", 0);
+            config.set("spawn.corner1.z", 0);
+        }
+        if (!config.contains("spawn.corner2")) {
+            config.set("spawn.corner2.world", "world");
+            config.set("spawn.corner2.x", 10);
+            config.set("spawn.corner2.y", 256);
+            config.set("spawn.corner2.z", 10);
+        }
+        
+        // Skeleton spawner settings
+        if (!config.contains("spawner.bones_per_minute")) {
+            config.set("spawner.bones_per_minute", 10);
+        }
     }
     
     public void saveConfig() {

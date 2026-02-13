@@ -50,6 +50,12 @@ public class AdminCommand implements CommandExecutor {
             case "removecookies":
                 handleRemoveCookies(sender, args);
                 break;
+            case "listteams":
+                handleListTeams(sender);
+                break;
+            case "teaminfo":
+                handleTeamInfo(sender, args);
+                break;
             default:
                 sendUsage(sender);
                 break;
@@ -70,6 +76,11 @@ public class AdminCommand implements CommandExecutor {
     }
     
     private void handleSetGoal(CommandSender sender, String[] args) {
+        if (!sender.hasPermission("cookieevent.admin.setgoal")) {
+            sender.sendMessage(ChatColor.RED + "You don't have permission to use this command!");
+            return;
+        }
+        
         if (args.length < 2) {
             sender.sendMessage(ChatColor.RED + "Usage: /cookieadmin setgoal <amount>");
             return;
@@ -90,6 +101,10 @@ public class AdminCommand implements CommandExecutor {
     }
     
     private void handleKick(CommandSender sender, String[] args) {
+        if (!sender.hasPermission("cookieevent.admin.kick")) {
+            sender.sendMessage(ChatColor.RED + "You don't have permission to use this command!");
+            return;
+        }
         if (args.length < 2) {
             sender.sendMessage(ChatColor.RED + "Usage: /cookieadmin kick <player>");
             return;
@@ -105,6 +120,11 @@ public class AdminCommand implements CommandExecutor {
             sender.sendMessage(ChatColor.GREEN + "Kicked " + target.getName() + " from their team!");
             target.sendMessage(ChatColor.RED + "You were kicked from your team by an admin!");
             cookieTracker.onPlayerLeaveTeam(target);
+            
+            // Update display name and scoreboard
+            teamManager.getPlugin().getDisplayNameManager().updateDisplayName(target);
+            teamManager.getPlugin().getScoreboardManager().invalidateCache(target);
+            teamManager.getPlugin().getScoreboardManager().updateScoreboard(target);
         } else {
             sender.sendMessage(ChatColor.RED + "Player is not in a team!");
         }
@@ -135,7 +155,7 @@ public class AdminCommand implements CommandExecutor {
     }
     
     private void handleAddCookies(CommandSender sender, String[] args) {
-        if (!sender.hasPermission("cookieevent.cookies")) {
+        if (!sender.hasPermission("cookieevent.admin.addcookies")) {
             sender.sendMessage(ChatColor.RED + "You don't have permission to use this command!");
             return;
         }
@@ -167,7 +187,7 @@ public class AdminCommand implements CommandExecutor {
     }
     
     private void handleRemoveCookies(CommandSender sender, String[] args) {
-        if (!sender.hasPermission("cookieevent.cookies")) {
+        if (!sender.hasPermission("cookieevent.admin.removecookies")) {
             sender.sendMessage(ChatColor.RED + "You don't have permission to use this command!");
             return;
         }
@@ -199,6 +219,66 @@ public class AdminCommand implements CommandExecutor {
         } catch (NumberFormatException e) {
             sender.sendMessage(ChatColor.RED + "Invalid number!");
         }
+    }
+    
+    private void handleListTeams(CommandSender sender) {
+        if (!sender.hasPermission("cookieevent.admin")) {
+            sender.sendMessage(ChatColor.RED + "You don't have permission to use this command!");
+            return;
+        }
+        
+        sender.sendMessage(ChatColor.YELLOW + "=== All Teams ===");
+        
+        java.util.List<com.cookieevent.models.Team> teams = new java.util.ArrayList<>(teamManager.getAllTeams());
+        teams.sort((t1, t2) -> {
+            int cookies1 = cookieTracker.getTeamCookies(t1.getName());
+            int cookies2 = cookieTracker.getTeamCookies(t2.getName());
+            return Integer.compare(cookies2, cookies1); // Descending order
+        });
+        
+        if (teams.isEmpty()) {
+            sender.sendMessage(ChatColor.GRAY + "No teams found.");
+            return;
+        }
+        
+        for (com.cookieevent.models.Team team : teams) {
+            int cookies = cookieTracker.getTeamCookies(team.getName());
+            String status = team.isGhostTeam() ? ChatColor.GRAY + " (Ghost)" : "";
+            String privacy = team.isPrivate() ? ChatColor.RED + " [Private]" : ChatColor.GREEN + " [Public]";
+            sender.sendMessage(ChatColor.GOLD + team.getName() + ChatColor.WHITE + ": " + 
+                ChatColor.YELLOW + cookies + " cookies" + ChatColor.GRAY + " (" + 
+                team.getMemberCount() + "/5 members)" + privacy + status);
+        }
+    }
+    
+    private void handleTeamInfo(CommandSender sender, String[] args) {
+        if (!sender.hasPermission("cookieevent.admin")) {
+            sender.sendMessage(ChatColor.RED + "You don't have permission to use this command!");
+            return;
+        }
+        
+        if (!(sender instanceof Player)) {
+            sender.sendMessage(ChatColor.RED + "This command can only be used by players!");
+            return;
+        }
+        
+        if (args.length < 2) {
+            sender.sendMessage(ChatColor.RED + "Usage: /cookieadmin teaminfo <teamname>");
+            return;
+        }
+        
+        Player player = (Player) sender;
+        String teamName = args[1];
+        
+        com.cookieevent.models.Team team = teamManager.getTeam(teamName);
+        if (team == null) {
+            sender.sendMessage(ChatColor.RED + "Team '" + teamName + "' not found!");
+            return;
+        }
+        
+        // Open team info GUI
+        com.cookieevent.managers.TeamInfoGUI teamInfoGUI = new com.cookieevent.managers.TeamInfoGUI(teamManager, cookieTracker);
+        teamInfoGUI.openTeamInfoGUI(player, team);
     }
 }
 

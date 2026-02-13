@@ -98,6 +98,8 @@ public class CookieCommand implements CommandExecutor {
         cookieTracker.loadCookies();
         cookieTracker.getPlugin().getConfigManager().loadConfig();
         cookieTracker.getPlugin().getBossbarManager().loadGoal();
+        cookieTracker.getPlugin().getBadWordsManager().loadBadWords();
+        cookieTracker.getPlugin().getShopManager().loadShop();
         sender.sendMessage(ChatColor.GREEN + "CookieEvent config and data files reloaded!");
     }
 }

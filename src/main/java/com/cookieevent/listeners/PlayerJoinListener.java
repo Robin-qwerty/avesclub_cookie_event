@@ -20,7 +20,7 @@ public class PlayerJoinListener implements Listener {
     
     @EventHandler
     public void onPlayerJoin(PlayerJoinEvent event) {
-        // Update scoreboard for new player
+        // Always set scoreboard for new player (ensure it's visible)
         scoreboardManager.updateScoreboard(event.getPlayer());
         
         // Add player to bossbar
@@ -29,6 +29,14 @@ public class PlayerJoinListener implements Listener {
         // Update all display names so the new player sees everyone's teams
         // and everyone sees the new player's team
         displayNameManager.updateAllDisplayNames();
+        
+        // Update other players' scoreboards to include the new player in top players list
+        for (org.bukkit.entity.Player otherPlayer : org.bukkit.Bukkit.getOnlinePlayers()) {
+            if (!otherPlayer.equals(event.getPlayer())) {
+                scoreboardManager.invalidateCache(otherPlayer);
+                scoreboardManager.updateScoreboard(otherPlayer);
+            }
+        }
     }
 }
 

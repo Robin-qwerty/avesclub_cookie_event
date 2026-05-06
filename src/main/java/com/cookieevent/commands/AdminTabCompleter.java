@@ -34,10 +34,24 @@ public class AdminTabCompleter implements TabCompleter {
                 completions.add("addcookies");
                 completions.add("removecookies");
             }
+            if (sender.hasPermission("cookieevent.admin.listteams")) {
+                completions.add("listteams");
+            }
+            if (sender.hasPermission("cookieevent.admin.teaminfo")) {
+                completions.add("teaminfo");
+            }
+            if (sender.hasPermission("cookieevent.admin.playerinfo")) {
+                completions.add("playerinfo");
+            }
+            completions.add("cookielog");
+            if (sender.hasPermission("cookieevent.admin.region")) {
+                completions.add("tpclaim");
+                completions.add("unclaim");
+            }
         } else if (args.length == 2) {
             String subCommand = args[0].toLowerCase();
             
-            if (subCommand.equals("kick")) {
+            if (subCommand.equals("kick") || subCommand.equals("playerinfo")) {
                 // Suggest online player names
                 for (Player player : Bukkit.getOnlinePlayers()) {
                     if (player.getName().toLowerCase().startsWith(args[1].toLowerCase())) {
@@ -52,6 +66,14 @@ public class AdminTabCompleter implements TabCompleter {
                     }
                 }
             } else if (subCommand.equals("addcookies") || subCommand.equals("removecookies")) {
+                // Suggest team names
+                for (com.cookieevent.models.Team team : teamManager.getAllTeams()) {
+                    if (team.getName().toLowerCase().startsWith(args[1].toLowerCase())) {
+                        completions.add(team.getName());
+                    }
+                }
+            } else if (subCommand.equals("teaminfo") || subCommand.equals("cookielog") || 
+                       subCommand.equals("tpclaim") || subCommand.equals("unclaim")) {
                 // Suggest team names
                 for (com.cookieevent.models.Team team : teamManager.getAllTeams()) {
                     if (team.getName().toLowerCase().startsWith(args[1].toLowerCase())) {

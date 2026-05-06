@@ -14,6 +14,7 @@ public class ScoreboardManager {
     private final TeamManager teamManager;
     private final CookieTracker cookieTracker;
     private final java.util.Map<Player, ScoreboardData> cachedData; // Cache previous scoreboard data
+    private com.cookieevent.managers.ConfigManager configManager;
     private static final String[] INVISIBLE_ENTRIES = {
         "§0§0", "§0§1", "§0§2", "§0§3", "§0§4", "§0§5", "§0§6", "§0§7",
         "§0§8", "§0§9", "§0§a", "§0§b", "§0§c", "§0§d", "§0§e", "§0§f",
@@ -25,6 +26,10 @@ public class ScoreboardManager {
         this.teamManager = teamManager;
         this.cookieTracker = cookieTracker;
         this.cachedData = new java.util.HashMap<>();
+    }
+    
+    public void setConfigManager(com.cookieevent.managers.ConfigManager configManager) {
+        this.configManager = configManager;
     }
     
     private static class ScoreboardData {
@@ -85,6 +90,11 @@ public class ScoreboardManager {
     }
     
     public void updateScoreboard(Player player) {
+        // Check if scoreboard is enabled in config
+        if (configManager != null && !configManager.isScoreboardEnabled()) {
+            return; // Scoreboard disabled, don't update
+        }
+        
         // Get current data
         Team playerTeam = teamManager.getPlayerTeam(player);
         String playerTeamName = playerTeam != null ? playerTeam.getName() : null;

@@ -177,12 +177,18 @@ public class ShopManager {
             return false;
         }
         
-        // Remove cookies from team
-        cookieTracker.removeCookiesFromTeam(teamName, item.price);
-        
-        // Give item to player
+        // Check if player has inventory space
         ItemStack itemStack = new ItemStack(item.material, item.amount);
-        player.getInventory().addItem(itemStack);
+        java.util.HashMap<Integer, ItemStack> leftover = player.getInventory().addItem(itemStack);
+        
+        if (!leftover.isEmpty()) {
+            // Inventory is full, don't charge cookies
+            player.sendMessage(org.bukkit.ChatColor.RED + "Your inventory is full! Make space and try again.");
+            return false;
+        }
+        
+        // Remove cookies from team (only if item was successfully added)
+        cookieTracker.removeCookiesFromTeam(teamName, item.price, "Shop (" + player.getName() + ")");
         
         player.sendMessage(org.bukkit.ChatColor.GREEN + "Purchased " + item.amount + "x " + 
             item.material.name() + " for " + item.price + " cookies!");
@@ -192,6 +198,10 @@ public class ShopManager {
     
     public CookieEventPlugin getPlugin() {
         return plugin;
+    }
+    
+    public CookieTracker getCookieTracker() {
+        return cookieTracker;
     }
     
     public static class ShopItem {

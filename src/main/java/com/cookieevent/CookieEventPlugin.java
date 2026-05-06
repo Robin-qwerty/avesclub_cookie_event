@@ -9,6 +9,7 @@ import com.cookieevent.commands.CookieTabCompleter;
 import com.cookieevent.commands.DiscordCommand;
 import com.cookieevent.commands.HelpCommand;
 import com.cookieevent.commands.ShopCommand;
+import com.cookieevent.commands.SpawnCommand;
 import com.cookieevent.commands.TeamCommand;
 import com.cookieevent.commands.TeamTabCompleter;
 import com.cookieevent.listeners.ChatListener;
@@ -22,6 +23,7 @@ import com.cookieevent.listeners.TeleportListener;
 import com.cookieevent.managers.BadWordsManager;
 import com.cookieevent.managers.BossbarManager;
 import com.cookieevent.managers.ConfigManager;
+import com.cookieevent.managers.CookieLogManager;
 import com.cookieevent.managers.CookieTracker;
 import com.cookieevent.managers.InviteManager;
 import com.cookieevent.managers.ScoreboardManager;
@@ -47,6 +49,11 @@ public class CookieEventPlugin extends JavaPlugin {
     private BadWordsManager badWordsManager;
     private SpawnProtectionManager spawnProtectionManager;
     private SpawnerManager spawnerManager;
+    private com.cookieevent.managers.NightVisionManager nightVisionManager;
+    private com.cookieevent.managers.DeathLogManager deathLogManager;
+    private com.cookieevent.managers.RegionManager regionManager;
+    private CookieLogManager cookieLogManager;
+    private com.cookieevent.listeners.RegionMoveListener regionMoveListener;
     
     @Override
     public void onEnable() {
@@ -55,10 +62,13 @@ public class CookieEventPlugin extends JavaPlugin {
         
         // Initialize managers
         teamManager = new TeamManager(this);
+        cookieLogManager = new CookieLogManager(this);
         cookieTracker = new CookieTracker(this, teamManager);
+        cookieTracker.setCookieLogManager(cookieLogManager); // Link cookie log manager
         teleportManager = new TeleportManager();
         inviteManager = new InviteManager(teamManager);
         scoreboardManager = new ScoreboardManager(teamManager, cookieTracker);
+        scoreboardManager.setConfigManager(configManager); // Link config manager
         cookieTracker.setScoreboardManager(scoreboardManager); // Link for cookie change updates
         bossbarManager = new BossbarManager(this, cookieTracker, configManager);
         displayNameManager = new com.cookieevent.managers.DisplayNameManager(teamManager);
@@ -66,29 +76,53 @@ public class CookieEventPlugin extends JavaPlugin {
         badWordsManager = new BadWordsManager(this);
         spawnProtectionManager = new SpawnProtectionManager(this, configManager);
         spawnerManager = new SpawnerManager(this, configManager);
+        spawnerManager.setTeamManager(teamManager); // Link team manager for spawner protection
+        nightVisionManager = new com.cookieevent.managers.NightVisionManager(this);
+        deathLogManager = new com.cookieevent.managers.DeathLogManager(this);
+        regionManager = new com.cookieevent.managers.RegionManager(this, teamManager);
+        regionManager.setConfigManager(configManager); // Link config manager for spawn distance check
         
         // Register commands
-        getCommand("team").setExecutor(new TeamCommand(teamManager, cookieTracker, teleportManager, inviteManager, this));
-        getCommand("team").setTabCompleter(new TeamTabCompleter());
+        TeamCommand teamCommand = new TeamCommand(teamManager, cookieTracker, teleportManager, inviteManager, this);
+        teamCommand.setRegionManager(regionManager);
+        getCommand("team").setExecutor(teamCommand);
+        TeamTabCompleter teamTabCompleter = new TeamTabCompleter();
+        teamTabCompleter.setTeamManager(teamManager);
+        getCommand("team").setTabCompleter(teamTabCompleter);
         getCommand("cookie").setExecutor(new CookieCommand(teamManager, cookieTracker));
         getCommand("cookie").setTabCompleter(new CookieTabCompleter());
         getCommand("accept").setExecutor(new AcceptCommand(teamManager, cookieTracker, inviteManager));
         getCommand("accept").setTabCompleter(new AcceptTabCompleter(inviteManager, teamManager));
-        getCommand("cookieadmin").setExecutor(new AdminCommand(teamManager, cookieTracker, bossbarManager));
+        getCommand("cookieadmin").setExecutor(new AdminCommand(teamManager, cookieTracker, bossbarManager, this));
         getCommand("cookieadmin").setTabCompleter(new AdminTabCompleter(teamManager));
         getCommand("shop").setExecutor(new ShopCommand(shopManager));
         getCommand("help").setExecutor(new HelpCommand(configManager));
+        getCommand("rules").setExecutor(new com.cookieevent.commands.RulesCommand(configManager));
         getCommand("discord").setExecutor(new DiscordCommand(configManager));
+        getCommand("spawn").setExecutor(new SpawnCommand(teleportManager, configManager, this));
+        getCommand("nv").setExecutor(new com.cookieevent.commands.NightVisionCommand(nightVisionManager));
+        getCommand("gamma").setExecutor(new com.cookieevent.commands.NightVisionCommand(nightVisionManager));
+        getCommand("helpme").setExecutor(new com.cookieevent.commands.HelpMeCommand());
+        getCommand("deadlogs").setExecutor(new com.cookieevent.commands.DeadLogsCommand(deathLogManager));
+        getCommand("deadlogs").setTabCompleter(new com.cookieevent.commands.DeadLogsTabCompleter(deathLogManager));
+        getCommand("undo").setExecutor(new com.cookieevent.commands.UndoCommand(deathLogManager));
+        getCommand("spec").setExecutor(new com.cookieevent.commands.SpecCommand());
         
         // Register listeners
         getServer().getPluginManager().registerEvents(new CookieListener(cookieTracker, teamManager), this);
         getServer().getPluginManager().registerEvents(new TeleportListener(teleportManager), this);
-        getServer().getPluginManager().registerEvents(new PlayerJoinListener(scoreboardManager, bossbarManager, displayNameManager), this);
+        getServer().getPluginManager().registerEvents(new PlayerJoinListener(scoreboardManager, bossbarManager, displayNameManager, nightVisionManager, configManager), this);
+        getServer().getPluginManager().registerEvents(new com.cookieevent.listeners.NightVisionListener(nightVisionManager), this);
         getServer().getPluginManager().registerEvents(new FirstJoinListener(cookieTracker, getDataFolder()), this);
         getServer().getPluginManager().registerEvents(new ShopListener(shopManager), this);
+        getServer().getPluginManager().registerEvents(new com.cookieevent.listeners.TeamInfoListener(cookieTracker), this);
         getServer().getPluginManager().registerEvents(new ChatListener(badWordsManager), this);
         getServer().getPluginManager().registerEvents(new SpawnProtectionListener(spawnProtectionManager, this), this);
         getServer().getPluginManager().registerEvents(new SpawnerListener(spawnerManager), this);
+        getServer().getPluginManager().registerEvents(new com.cookieevent.listeners.DeathListener(deathLogManager), this);
+        regionMoveListener = new com.cookieevent.listeners.RegionMoveListener(regionManager);
+        getServer().getPluginManager().registerEvents(regionMoveListener, this);
+        getServer().getPluginManager().registerEvents(new com.cookieevent.listeners.RegionProtectionListener(regionManager, configManager), this);
         
         // Load data
         teamManager.loadTeams();
@@ -116,12 +150,31 @@ public class CookieEventPlugin extends JavaPlugin {
         // Update scoreboards periodically (every 20 seconds) to ensure they stay updated
         // This ensures players who don't receive cookies still see updated leaderboards
         // Instant updates still happen when cookies are received
+        // Only update if scoreboard is enabled in config
         getServer().getScheduler().runTaskTimer(this, () -> {
-            for (Player player : getServer().getOnlinePlayers()) {
-                scoreboardManager.invalidateCache(player);
-                scoreboardManager.updateScoreboard(player);
+            if (configManager.isScoreboardEnabled()) {
+                for (Player player : getServer().getOnlinePlayers()) {
+                    scoreboardManager.invalidateCache(player);
+                    scoreboardManager.updateScoreboard(player);
+                }
             }
         }, 400L, 400L); // 20 seconds = 400 ticks
+        
+        // Action bar updates are now only triggered on region entry/exit, not periodically
+        // This prevents overwriting other action bar messages (like teleport countdowns)
+        
+        // Register PlaceholderAPI expansion if available
+        if (getServer().getPluginManager().getPlugin("PlaceholderAPI") != null) {
+            com.cookieevent.placeholders.CookiePlaceholders placeholders = 
+                new com.cookieevent.placeholders.CookiePlaceholders(this, teamManager, cookieTracker);
+            if (placeholders.register()) {
+                getLogger().info("PlaceholderAPI expansion registered successfully!");
+            } else {
+                getLogger().warning("Failed to register PlaceholderAPI expansion!");
+            }
+        } else {
+            getLogger().info("PlaceholderAPI not found, placeholders will not be available.");
+        }
         
         getLogger().info("CookieEvent plugin has been enabled!");
     }
@@ -137,6 +190,12 @@ public class CookieEventPlugin extends JavaPlugin {
         }
         if (spawnerManager != null) {
             spawnerManager.saveSpawners();
+        }
+        if (nightVisionManager != null) {
+            nightVisionManager.saveNightVision();
+        }
+        if (deathLogManager != null) {
+            deathLogManager.saveDeathLogs();
         }
         
         getLogger().info("CookieEvent plugin has been disabled!");
@@ -172,6 +231,22 @@ public class CookieEventPlugin extends JavaPlugin {
     
     public ShopManager getShopManager() {
         return shopManager;
+    }
+    
+    public com.cookieevent.managers.DeathLogManager getDeathLogManager() {
+        return deathLogManager;
+    }
+    
+    public com.cookieevent.managers.RegionManager getRegionManager() {
+        return regionManager;
+    }
+    
+    public TeleportManager getTeleportManager() {
+        return teleportManager;
+    }
+    
+    public CookieLogManager getCookieLogManager() {
+        return cookieLogManager;
     }
 }
 

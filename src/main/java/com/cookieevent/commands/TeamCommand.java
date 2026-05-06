@@ -21,6 +21,7 @@ public class TeamCommand implements CommandExecutor {
     private final TeleportManager teleportManager;
     private final InviteManager inviteManager;
     private final CookieEventPlugin plugin;
+    private com.cookieevent.managers.RegionManager regionManager;
     
     public TeamCommand(TeamManager teamManager, CookieTracker cookieTracker, TeleportManager teleportManager, InviteManager inviteManager, CookieEventPlugin plugin) {
         this.teamManager = teamManager;
@@ -28,6 +29,10 @@ public class TeamCommand implements CommandExecutor {
         this.teleportManager = teleportManager;
         this.inviteManager = inviteManager;
         this.plugin = plugin;
+    }
+    
+    public void setRegionManager(com.cookieevent.managers.RegionManager regionManager) {
+        this.regionManager = regionManager;
     }
     
     @Override
@@ -59,6 +64,9 @@ public class TeamCommand implements CommandExecutor {
             case "sethome":
                 handleSetHome(player);
                 break;
+            case "delhome":
+                handleDelHome(player);
+                break;
             case "home":
                 handleHome(player);
                 break;
@@ -74,6 +82,18 @@ public class TeamCommand implements CommandExecutor {
             case "public":
                 handlePublic(player);
                 break;
+            case "kick":
+                handleKick(player, args);
+                break;
+            case "changeleader":
+                handleChangeLeader(player, args);
+                break;
+            case "claim":
+                handleClaim(player);
+                break;
+            case "unclaim":
+                handleUnclaim(player);
+                break;
             default:
                 sendUsage(player);
                 break;
@@ -88,11 +108,19 @@ public class TeamCommand implements CommandExecutor {
         player.sendMessage(ChatColor.GREEN + "/team join <name> - Join a team (requires invite if private)");
         player.sendMessage(ChatColor.GREEN + "/team leave - Leave your current team");
         player.sendMessage(ChatColor.GREEN + "/team sethome - Set team home (owner only)");
+        player.sendMessage(ChatColor.GREEN + "/team delhome - Remove team home (owner only)");
         player.sendMessage(ChatColor.GREEN + "/team home - Teleport to team home");
         player.sendMessage(ChatColor.GREEN + "/team info - Show team information");
         player.sendMessage(ChatColor.GREEN + "/team invite <player> - Invite a player (owner only)");
+        player.sendMessage(ChatColor.GREEN + "/team kick <player> - Kick a player from your team (owner only)");
+        player.sendMessage(ChatColor.GREEN + "/team changeleader <player> - Transfer leadership to another member (owner only)");
         player.sendMessage(ChatColor.GREEN + "/team private - Make team private (owner only)");
         player.sendMessage(ChatColor.GREEN + "/team public - Make team public (owner only)");
+        Team playerTeam = teamManager.getPlayerTeam(player);
+        if (playerTeam != null && playerTeam.isOwner(player.getUniqueId())) {
+            player.sendMessage(ChatColor.GREEN + "/team claim - Claim a 7x7 chunk region (owner only)");
+            player.sendMessage(ChatColor.GREEN + "/team unclaim - Unclaim your team's region (owner only)");
+        }
     }
     
     private void handleCreate(Player player, String[] args) {
@@ -149,8 +177,8 @@ public class TeamCommand implements CommandExecutor {
             return;
         }
         
-        if (team.getMemberCount() >= 5) {
-            player.sendMessage(ChatColor.RED + "This team is full! (Max 5 players)");
+        if (team.getMemberCount() >= 6) {
+            player.sendMessage(ChatColor.RED + "This team is full! (Max 6 players)");
             return;
         }
         
@@ -249,6 +277,30 @@ public class TeamCommand implements CommandExecutor {
         }
     }
     
+    private void handleDelHome(Player player) {
+        Team team = teamManager.getPlayerTeam(player);
+        if (team == null) {
+            player.sendMessage(ChatColor.RED + "You are not in a team!");
+            return;
+        }
+        
+        if (!team.getOwner().equals(player.getUniqueId())) {
+            player.sendMessage(ChatColor.RED + "Only the team owner can remove the team home!");
+            return;
+        }
+        
+        if (!team.hasHome()) {
+            player.sendMessage(ChatColor.RED + "Your team does not have a home set!");
+            return;
+        }
+        
+        if (teamManager.removeTeamHome(player)) {
+            player.sendMessage(ChatColor.GREEN + "Team home removed! You can set a new one with /team sethome");
+        } else {
+            player.sendMessage(ChatColor.RED + "Could not remove team home!");
+        }
+    }
+    
     private void handleHome(Player player) {
         Team team = teamManager.getPlayerTeam(player);
         if (team == null) {
@@ -299,6 +351,11 @@ public class TeamCommand implements CommandExecutor {
             return;
         }
         
+        if (team.getMemberCount() >= 6) {
+            player.sendMessage(ChatColor.RED + "Your team is full! (Max 6 players)");
+            return;
+        }
+        
         Player target = plugin.getServer().getPlayer(args[1]);
         if (target == null) {
             player.sendMessage(ChatColor.RED + "Player not found!");
@@ -331,6 +388,71 @@ public class TeamCommand implements CommandExecutor {
         }
     }
     
+    private void handleKick(Player player, String[] args) {
+        if (args.length < 2) {
+            player.sendMessage(ChatColor.RED + "Usage: /team kick <player>");
+            return;
+        }
+        
+        Team team = teamManager.getPlayerTeam(player);
+        if (team == null) {
+            player.sendMessage(ChatColor.RED + "You are not in a team!");
+            return;
+        }
+        
+        // Check if player is the owner
+        if (!team.getOwner().equals(player.getUniqueId())) {
+            player.sendMessage(ChatColor.RED + "Only the team owner can kick players!");
+            return;
+        }
+        
+        // Find target player
+        Player target = org.bukkit.Bukkit.getPlayer(args[1]);
+        if (target == null) {
+            player.sendMessage(ChatColor.RED + "Player '" + args[1] + "' not found or not online!");
+            return;
+        }
+        
+        // Check if target is in the same team
+        Team targetTeam = teamManager.getPlayerTeam(target);
+        if (targetTeam == null || !targetTeam.getName().equals(team.getName())) {
+            player.sendMessage(ChatColor.RED + "Player '" + target.getName() + "' is not in your team!");
+            return;
+        }
+        
+        // Check if trying to kick yourself
+        if (target.getUniqueId().equals(player.getUniqueId())) {
+            player.sendMessage(ChatColor.RED + "You cannot kick yourself! Use /team leave instead.");
+            return;
+        }
+        
+        // Kick the player
+        if (teamManager.kickPlayerFromTeam(team.getName(), target, player)) {
+            player.sendMessage(ChatColor.GREEN + "Kicked " + target.getName() + " from your team!");
+            target.sendMessage(ChatColor.RED + "You were kicked from the team by " + player.getName() + "!");
+            
+            // Update display name and scoreboard for kicked player
+            cookieTracker.onPlayerLeaveTeam(target);
+            plugin.getDisplayNameManager().updateDisplayName(target);
+            plugin.getScoreboardManager().invalidateCache(target);
+            plugin.getScoreboardManager().updateScoreboard(target);
+            
+            // Update remaining team members' scoreboards
+            for (UUID memberId : team.getMembers()) {
+                Player member = org.bukkit.Bukkit.getPlayer(memberId);
+                if (member != null && member.isOnline()) {
+                    plugin.getScoreboardManager().invalidateCache(member);
+                    plugin.getScoreboardManager().updateScoreboard(member);
+                }
+            }
+            
+            // Update all display names
+            plugin.getDisplayNameManager().updateAllDisplayNames();
+        } else {
+            player.sendMessage(ChatColor.RED + "Could not kick player from team!");
+        }
+    }
+    
     private void handlePublic(Player player) {
         Team team = teamManager.getPlayerTeam(player);
         if (team == null) {
@@ -347,6 +469,154 @@ public class TeamCommand implements CommandExecutor {
             player.sendMessage(ChatColor.GREEN + "Team is now public! Anyone can join.");
         } else {
             player.sendMessage(ChatColor.RED + "Could not set team to public!");
+        }
+    }
+    
+    private void handleChangeLeader(Player player, String[] args) {
+        if (args.length < 2) {
+            player.sendMessage(ChatColor.RED + "Usage: /team changeleader <player>");
+            return;
+        }
+        
+        Team team = teamManager.getPlayerTeam(player);
+        if (team == null) {
+            player.sendMessage(ChatColor.RED + "You are not in a team!");
+            return;
+        }
+        
+        // Check if player is the owner
+        if (!team.getOwner().equals(player.getUniqueId())) {
+            player.sendMessage(ChatColor.RED + "Only the team owner can change the leader!");
+            return;
+        }
+        
+        // Find target player
+        Player target = org.bukkit.Bukkit.getPlayer(args[1]);
+        if (target == null) {
+            // Try offline player
+            org.bukkit.OfflinePlayer offlineTarget = null;
+            for (org.bukkit.OfflinePlayer offlinePlayer : org.bukkit.Bukkit.getOfflinePlayers()) {
+                if (offlinePlayer.getName() != null && offlinePlayer.getName().equalsIgnoreCase(args[1])) {
+                    offlineTarget = offlinePlayer;
+                    break;
+                }
+            }
+            
+            if (offlineTarget == null || !team.getMembers().contains(offlineTarget.getUniqueId())) {
+                player.sendMessage(ChatColor.RED + "Player '" + args[1] + "' not found or not in your team!");
+                return;
+            }
+            
+            // Change leader to offline player
+            if (teamManager.changeTeamLeader(team.getName(), offlineTarget.getUniqueId(), player)) {
+                player.sendMessage(ChatColor.GREEN + "Transferred team leadership to " + offlineTarget.getName() + "!");
+                
+                // Update display names and scoreboards
+                plugin.getDisplayNameManager().updateAllDisplayNames();
+                for (UUID memberId : team.getMembers()) {
+                    Player member = org.bukkit.Bukkit.getPlayer(memberId);
+                    if (member != null && member.isOnline()) {
+                        plugin.getScoreboardManager().invalidateCache(member);
+                        plugin.getScoreboardManager().updateScoreboard(member);
+                    }
+                }
+            } else {
+                player.sendMessage(ChatColor.RED + "Could not transfer leadership!");
+            }
+            return;
+        }
+        
+        // Check if target is in the same team
+        Team targetTeam = teamManager.getPlayerTeam(target);
+        if (targetTeam == null || !targetTeam.getName().equals(team.getName())) {
+            player.sendMessage(ChatColor.RED + "Player '" + target.getName() + "' is not in your team!");
+            return;
+        }
+        
+        // Check if trying to change to yourself
+        if (target.getUniqueId().equals(player.getUniqueId())) {
+            player.sendMessage(ChatColor.RED + "You are already the team leader!");
+            return;
+        }
+        
+        // Change leader
+        if (teamManager.changeTeamLeader(team.getName(), target.getUniqueId(), player)) {
+            player.sendMessage(ChatColor.GREEN + "Transferred team leadership to " + target.getName() + "!");
+            target.sendMessage(ChatColor.GREEN + "You are now the leader of team '" + team.getName() + "'!");
+            
+            // Update display names and scoreboards
+            plugin.getDisplayNameManager().updateDisplayName(player);
+            plugin.getDisplayNameManager().updateDisplayName(target);
+            plugin.getDisplayNameManager().updateAllDisplayNames();
+            
+            plugin.getScoreboardManager().invalidateCache(player);
+            plugin.getScoreboardManager().invalidateCache(target);
+            plugin.getScoreboardManager().updateScoreboard(player);
+            plugin.getScoreboardManager().updateScoreboard(target);
+            
+            // Update other team members' scoreboards
+            for (UUID memberId : team.getMembers()) {
+                if (!memberId.equals(player.getUniqueId()) && !memberId.equals(target.getUniqueId())) {
+                    Player member = org.bukkit.Bukkit.getPlayer(memberId);
+                    if (member != null && member.isOnline()) {
+                        plugin.getScoreboardManager().invalidateCache(member);
+                        plugin.getScoreboardManager().updateScoreboard(member);
+                    }
+                }
+            }
+        } else {
+            player.sendMessage(ChatColor.RED + "Could not transfer leadership!");
+        }
+    }
+    
+    private void handleClaim(Player player) {
+        if (regionManager == null) {
+            player.sendMessage(ChatColor.RED + "Region claiming is not available!");
+            return;
+        }
+        
+        if (regionManager.claimRegion(player)) {
+            player.sendMessage(ChatColor.GREEN + "Successfully claimed a 7x7 chunk region centered on your location!");
+        } else {
+            Team team = teamManager.getPlayerTeam(player);
+            if (team == null) {
+                player.sendMessage(ChatColor.RED + "You must be in a team to claim land!");
+            } else if (!team.isOwner(player.getUniqueId())) {
+                player.sendMessage(ChatColor.RED + "Only the team owner can claim land!");
+            } else {
+                // Check if too close to spawn
+                org.bukkit.Location spawnLoc = plugin.getConfigManager().getSpawnLocation();
+                if (spawnLoc != null && spawnLoc.getWorld() != null) {
+                    if (player.getWorld().equals(spawnLoc.getWorld())) {
+                        double distance = player.getLocation().distance(spawnLoc);
+                        if (distance < 500) {
+                            player.sendMessage(ChatColor.RED + "You cannot claim land within 500 blocks of spawn!");
+                            return;
+                        }
+                    }
+                }
+                player.sendMessage(ChatColor.RED + "Could not claim region! It may overlap with or be too close to another team's claim.");
+            }
+        }
+    }
+    
+    private void handleUnclaim(Player player) {
+        if (regionManager == null) {
+            player.sendMessage(ChatColor.RED + "Region claiming is not available!");
+            return;
+        }
+        
+        if (regionManager.unclaimRegion(player)) {
+            player.sendMessage(ChatColor.GREEN + "Successfully unclaimed your team's region!");
+        } else {
+            Team team = teamManager.getPlayerTeam(player);
+            if (team == null) {
+                player.sendMessage(ChatColor.RED + "You must be in a team to unclaim land!");
+            } else if (!team.isOwner(player.getUniqueId())) {
+                player.sendMessage(ChatColor.RED + "Only the team owner can unclaim land!");
+            } else {
+                player.sendMessage(ChatColor.RED + "Your team has no claimed regions to unclaim!");
+            }
         }
     }
 }

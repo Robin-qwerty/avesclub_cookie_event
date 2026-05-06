@@ -42,7 +42,7 @@ public class TeamInfoGUI {
         infoMeta.setDisplayName(ChatColor.GOLD + team.getName());
         List<String> infoLore = new ArrayList<>();
         infoLore.add(ChatColor.GRAY + "Cookies: " + ChatColor.YELLOW + teamCookies);
-        infoLore.add(ChatColor.GRAY + "Members: " + ChatColor.WHITE + team.getMemberCount() + "/5");
+        infoLore.add(ChatColor.GRAY + "Members: " + ChatColor.WHITE + team.getMemberCount() + "/6");
         infoLore.add(ChatColor.GRAY + "Home: " + ChatColor.WHITE + (team.hasHome() ? "Set" : "Not set"));
         infoLore.add(ChatColor.GRAY + "Privacy: " + ChatColor.WHITE + (team.isPrivate() ? "Private" : "Public"));
         if (team.isGhostTeam()) {
@@ -58,9 +58,14 @@ public class TeamInfoGUI {
             if (slot >= 45) break; // Don't go past 6th row
             
             Player member = Bukkit.getPlayer(memberId);
-            String memberName = member != null ? member.getName() : "Offline Player";
+            // Get player name even if offline
+            String memberName = Bukkit.getOfflinePlayer(memberId).getName();
+            if (memberName == null) {
+                memberName = "Unknown Player";
+            }
             boolean isOwner = team.isOwner(memberId);
-            int contribution = member != null ? cookieTracker.getPlayerTeamContribution(member) : 0;
+            int contribution = member != null ? cookieTracker.getPlayerTeamContribution(member) : 
+                cookieTracker.getPlayerTeamContribution(memberId, team.getName());
             
             ItemStack memberItem;
             if (member != null) {

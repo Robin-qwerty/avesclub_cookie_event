@@ -44,7 +44,14 @@ public class FirstJoinListener implements Listener {
             org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(dataFile);
         
         for (String playerStr : config.getStringList("players")) {
-            hasReceivedStartingCookies.add(UUID.fromString(playerStr));
+            if (playerStr == null || playerStr.isEmpty()) {
+                continue;
+            }
+            try {
+                hasReceivedStartingCookies.add(UUID.fromString(playerStr));
+            } catch (IllegalArgumentException e) {
+                // Invalid UUID, skip
+            }
         }
     }
     

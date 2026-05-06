@@ -30,7 +30,7 @@ public class TeleportManager {
         teleportLocations.put(playerId, destination);
         
         // Start 5 second delay with countdown
-        player.sendMessage("§aTeleporting in 5 seconds... Don't move or take damage!");
+        player.sendMessage("§aTeleporting you to spawn in 5 seconds...");
         
         final int[] seconds = {5};
         BukkitTask countdownTask = new BukkitRunnable() {
@@ -59,7 +59,7 @@ public class TeleportManager {
                     Location dest = teleportLocations.get(playerId);
                     if (dest != null) {
                         player.teleport(dest);
-                        player.sendMessage("§aTeleported to team home!");
+                        player.sendMessage("§aTeleported!");
                         player.sendActionBar(Component.text(""));
                     }
                     teleportLocations.remove(playerId);

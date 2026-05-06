@@ -14,37 +14,76 @@ import org.bukkit.inventory.ItemStack;
 import java.io.File;
 import java.io.IOException;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class SpawnerManager {
     private final CookieEventPlugin plugin;
     private final ConfigManager configManager;
     private final Map<String, Inventory> spawnerInventories; // Location string -> Inventory
     private final Set<String> playerPlacedSpawners; // Location strings of player-placed spawners
+    private final Map<String, UUID> spawnerOwners; // Location string -> Player UUID who placed it
+    private TeamManager teamManager; // Will be set after initialization
     private int lastMinute = -1; // Track last minute on server clock
     
     public SpawnerManager(CookieEventPlugin plugin, ConfigManager configManager) {
         this.plugin = plugin;
         this.configManager = configManager;
-        this.spawnerInventories = new HashMap<>();
-        this.playerPlacedSpawners = new HashSet<>();
+        // Accessed from main thread (events + generation) and async save scheduling
+        this.spawnerInventories = new ConcurrentHashMap<>();
+        this.playerPlacedSpawners = ConcurrentHashMap.newKeySet();
+        this.spawnerOwners = new ConcurrentHashMap<>();
         loadSpawners();
         startGenerationTask();
         startSaveTask(); // Batch save task
     }
     
+    public void setTeamManager(TeamManager teamManager) {
+        this.teamManager = teamManager;
+    }
+    
     private void startSaveTask() {
-        // Save spawners every 5 minutes instead of every generation
+        // Save spawners every 5 minutes.
+        // IMPORTANT: Snapshot inventory contents on the main thread, then write YAML asynchronously.
         new org.bukkit.scheduler.BukkitRunnable() {
             @Override
             public void run() {
-                saveSpawners();
+                requestSave();
             }
-        }.runTaskTimerAsynchronously(plugin, 6000L, 6000L); // Every 5 minutes, async
+        }.runTaskTimer(plugin, 6000L, 6000L); // Every 5 minutes, sync snapshot scheduling
+    }
+
+    /**
+     * Request a save: capture a safe snapshot on the main thread, then write to disk async.
+     */
+    public void requestSave() {
+        // Ensure snapshot is taken on the main thread (Inventory access is not thread-safe).
+        if (!Bukkit.isPrimaryThread()) {
+            Bukkit.getScheduler().runTask(plugin, this::requestSave);
+            return;
+        }
+
+        final Map<String, UUID> ownersSnapshot = new HashMap<>(spawnerOwners);
+        final Set<String> placedSnapshot = new HashSet<>(playerPlacedSpawners);
+        final Map<String, List<ItemStack>> inventorySnapshot = new HashMap<>();
+
+        for (String locStr : placedSnapshot) {
+            Inventory inv = spawnerInventories.get(locStr);
+            if (inv == null) continue;
+            List<ItemStack> items = new ArrayList<>(54);
+            for (int i = 0; i < 54; i++) {
+                ItemStack item = inv.getItem(i);
+                items.add(item != null ? item.clone() : null);
+            }
+            inventorySnapshot.put(locStr, items);
+        }
+
+        Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> saveSpawnersSnapshot(placedSnapshot, ownersSnapshot, inventorySnapshot));
     }
     
-    public void registerPlayerPlacedSpawner(Location location) {
+    public void registerPlayerPlacedSpawner(Location location, org.bukkit.entity.Player player) {
         String locStr = locationToString(location);
         playerPlacedSpawners.add(locStr);
+        spawnerOwners.put(locStr, player.getUniqueId());
         spawnerInventories.put(locStr, Bukkit.createInventory(null, 54, "Skeleton Spawner")); // Double chest = 54 slots
         // Don't save immediately, batch saves
     }
@@ -56,8 +95,41 @@ public class SpawnerManager {
     public void removeSpawner(Location location) {
         String locStr = locationToString(location);
         playerPlacedSpawners.remove(locStr);
+        spawnerOwners.remove(locStr);
         spawnerInventories.remove(locStr);
         // Don't save immediately, batch saves
+    }
+    
+    public boolean canAccessSpawner(Location location, org.bukkit.entity.Player player) {
+        String locStr = locationToString(location);
+        UUID ownerUuid = spawnerOwners.get(locStr);
+        
+        // If spawner is not player-placed, anyone can access it
+        if (ownerUuid == null || !playerPlacedSpawners.contains(locStr)) {
+            return true;
+        }
+        
+        // Admin bypass
+        if (player.hasPermission("cookieevent.admin.spawner") || player.isOp()) {
+            return true;
+        }
+        
+        // Owner can always access
+        if (ownerUuid.equals(player.getUniqueId())) {
+            return true;
+        }
+        
+        // Check if player is in the same team as owner
+        if (teamManager != null) {
+            com.cookieevent.models.Team playerTeam = teamManager.getPlayerTeam(player);
+            com.cookieevent.models.Team ownerTeam = teamManager.getPlayerTeam(ownerUuid);
+            
+            if (playerTeam != null && ownerTeam != null && playerTeam.getName().equals(ownerTeam.getName())) {
+                return true;
+            }
+        }
+        
+        return false;
     }
     
     public Inventory getSpawnerInventory(Location location) {
@@ -85,13 +157,67 @@ public class SpawnerManager {
                 
                 lastMinute = currentMinute;
                 
-                int bonesPerMinute = configManager.getConfig().getInt("spawner.bones_per_minute", 10);
+                int defaultBonesPerMinute = configManager.getConfig().getInt("spawner.bones_per_minute", 10);
+                boolean teamSizeBased = configManager.getConfig().getBoolean("spawner.teamsizebasedgenerating", false);
                 
                 // Cache online players list to avoid repeated calls
                 java.util.List<Player> onlinePlayers = new java.util.ArrayList<>(Bukkit.getOnlinePlayers());
                 
-                // Generate bones for all spawners at once
+                // Group spawners by team and limit to first 20 per team
+                Map<String, java.util.List<String>> teamSpawners = new HashMap<>(); // teamName -> list of spawner location strings
+                java.util.List<String> noTeamSpawners = new java.util.ArrayList<>(); // Spawners for players not in teams
+                
+                // First pass: group spawners by team
                 for (String locStr : new HashSet<>(playerPlacedSpawners)) {
+                    UUID ownerUuid = spawnerOwners.get(locStr);
+                    if (ownerUuid != null && teamManager != null) {
+                        com.cookieevent.models.Team ownerTeam = teamManager.getPlayerTeam(ownerUuid);
+                        if (ownerTeam != null) {
+                            String teamName = ownerTeam.getName();
+                            teamSpawners.computeIfAbsent(teamName, k -> new java.util.ArrayList<>()).add(locStr);
+                        } else {
+                            // Player not in a team - treat as individual (limit 20 per player)
+                            noTeamSpawners.add(locStr);
+                        }
+                    } else {
+                        // No owner or team manager - treat as no team
+                        noTeamSpawners.add(locStr);
+                    }
+                }
+                
+                // Second pass: for each team, only keep first 20 spawners
+                Set<String> activeSpawners = new HashSet<>();
+                for (Map.Entry<String, java.util.List<String>> entry : teamSpawners.entrySet()) {
+                    java.util.List<String> spawners = entry.getValue();
+                    // Sort by location string for consistent ordering (first 20 will always be the same)
+                    Collections.sort(spawners);
+                    // Take only first 20
+                    int limit = Math.min(20, spawners.size());
+                    for (int i = 0; i < limit; i++) {
+                        activeSpawners.add(spawners.get(i));
+                    }
+                }
+                
+                // For players not in teams, group by owner and limit to 20 per player
+                Map<UUID, java.util.List<String>> playerSpawners = new HashMap<>();
+                for (String locStr : noTeamSpawners) {
+                    UUID ownerUuid = spawnerOwners.get(locStr);
+                    if (ownerUuid != null) {
+                        playerSpawners.computeIfAbsent(ownerUuid, k -> new java.util.ArrayList<>()).add(locStr);
+                    }
+                }
+                // Limit to 20 per player
+                for (Map.Entry<UUID, java.util.List<String>> entry : playerSpawners.entrySet()) {
+                    java.util.List<String> spawners = entry.getValue();
+                    Collections.sort(spawners);
+                    int limit = Math.min(20, spawners.size());
+                    for (int i = 0; i < limit; i++) {
+                        activeSpawners.add(spawners.get(i));
+                    }
+                }
+                
+                // Generate bones only for active spawners (first 20 per team/player)
+                for (String locStr : activeSpawners) {
                     Location location = stringToLocation(locStr);
                     if (location == null) continue;
                     
@@ -117,14 +243,91 @@ public class SpawnerManager {
                     
                     if (!playerNearby) continue; // Skip if no player nearby
                     
-                    // Generate bones for this spawner
-                    Inventory inv = spawnerInventories.get(locStr);
-                    if (inv != null) {
-                        // Check if inventory has space
-                        if (hasSpace(inv)) {
-                            // Add bones
+                    // Determine bones per minute based on team size if enabled
+                    int bonesPerMinute = defaultBonesPerMinute;
+                    if (teamSizeBased && teamManager != null) {
+                        UUID ownerUuid = spawnerOwners.get(locStr);
+                        if (ownerUuid != null) {
+                            com.cookieevent.models.Team ownerTeam = teamManager.getPlayerTeam(ownerUuid);
+                            if (ownerTeam != null) {
+                                int teamSize = ownerTeam.getMemberCount();
+                                // Get bones per minute for this team size from config
+                                String configKey = "spawner.teamsize." + teamSize;
+                                if (configManager.getConfig().contains(configKey)) {
+                                    String configValue = configManager.getConfig().getString(configKey, String.valueOf(defaultBonesPerMinute));
+                                    
+                                    // Check if it's a percentage modifier (e.g., "-10%" or "+5%")
+                                    if (configValue != null && configValue.trim().endsWith("%")) {
+                                        try {
+                                            double percentage = Double.parseDouble(configValue.trim().replace("%", ""));
+                                            // Calculate: base * (1 + percentage/100)
+                                            // e.g., -10% = base * 0.9, +5% = base * 1.05
+                                            double result = defaultBonesPerMinute * (1.0 + percentage / 100.0);
+                                            bonesPerMinute = Math.max(1, (int) Math.round(result)); // Ensure at least 1
+                                        } catch (NumberFormatException e) {
+                                            // Invalid percentage format, use default
+                                            bonesPerMinute = defaultBonesPerMinute;
+                                        }
+                                    } else {
+                                        // Direct number value
+                                        bonesPerMinute = configManager.getConfig().getInt(configKey, defaultBonesPerMinute);
+                                        // Ensure at least 1
+                                        if (bonesPerMinute < 1) {
+                                            bonesPerMinute = 1;
+                                        }
+                                    }
+                                } else {
+                                    // Fallback to default if team size not configured
+                                    bonesPerMinute = defaultBonesPerMinute;
+                                }
+                            }
+                        }
+                    }
+                    
+                    // Final safety check: ensure bonesPerMinute is at least 1
+                    if (bonesPerMinute < 1) {
+                        bonesPerMinute = 1;
+                    }
+                    
+                    // Check for hopper below spawner
+                    Location hopperLocation = location.clone().add(0, -1, 0);
+                    Block hopperBlock = hopperLocation.getBlock();
+                    boolean bonesAddedToHopper = false;
+                    
+                    if (hopperBlock.getType() == Material.HOPPER) {
+                        org.bukkit.block.Hopper hopper = (org.bukkit.block.Hopper) hopperBlock.getState();
+                        org.bukkit.inventory.Inventory hopperInv = hopper.getInventory();
+                        
+                        // Check if hopper has space
+                        if (hasSpace(hopperInv)) {
                             ItemStack bones = new ItemStack(Material.BONE, bonesPerMinute);
-                            inv.addItem(bones); // Add bones, ignore leftover
+                            java.util.HashMap<Integer, ItemStack> leftover = hopperInv.addItem(bones);
+                            
+                            if (leftover.isEmpty() || leftover.get(0).getAmount() < bonesPerMinute) {
+                                // Successfully added to hopper (all or some)
+                                bonesAddedToHopper = true;
+                                
+                                // If there's leftover, add remaining to spawner inventory
+                                if (!leftover.isEmpty() && leftover.get(0).getAmount() > 0) {
+                                    Inventory inv = spawnerInventories.get(locStr);
+                                    if (inv != null && hasSpace(inv)) {
+                                        inv.addItem(leftover.get(0));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    
+                    // If bones weren't added to hopper, add to spawner inventory
+                    if (!bonesAddedToHopper) {
+                        Inventory inv = spawnerInventories.get(locStr);
+                        if (inv != null) {
+                            // Check if inventory has space
+                            if (hasSpace(inv)) {
+                                // Add bones
+                                ItemStack bones = new ItemStack(Material.BONE, bonesPerMinute);
+                                inv.addItem(bones); // Add bones, ignore leftover
+                            }
                         }
                     }
                 }
@@ -166,27 +369,48 @@ public class SpawnerManager {
         FileConfiguration config = YamlConfiguration.loadConfiguration(file);
         spawnerInventories.clear();
         playerPlacedSpawners.clear();
+        spawnerOwners.clear();
         
         if (config.contains("spawners")) {
-            for (String locStr : config.getConfigurationSection("spawners").getKeys(false)) {
-                Location loc = stringToLocation(locStr);
-                if (loc == null) continue;
-                
-                playerPlacedSpawners.add(locStr);
-                
-                // Load inventory
-                Inventory inv = Bukkit.createInventory(null, 54, "Skeleton Spawner");
-                if (config.contains("spawners." + locStr + ".inventory")) {
-                    List<ItemStack> items = (List<ItemStack>) config.getList("spawners." + locStr + ".inventory");
-                    if (items != null) {
-                        for (int i = 0; i < Math.min(items.size(), 54); i++) {
-                            if (items.get(i) != null) {
-                                inv.setItem(i, items.get(i));
+            org.bukkit.configuration.ConfigurationSection spawnersSection = config.getConfigurationSection("spawners");
+            if (spawnersSection != null) {
+                for (String locStr : spawnersSection.getKeys(false)) {
+                    if (locStr == null) continue;
+                    Location loc = stringToLocation(locStr);
+                    if (loc == null) continue;
+                    
+                    playerPlacedSpawners.add(locStr);
+                    
+                    // Load owner UUID
+                    if (config.contains("spawners." + locStr + ".owner")) {
+                        String ownerUuidStr = config.getString("spawners." + locStr + ".owner");
+                        if (ownerUuidStr != null && !ownerUuidStr.isEmpty()) {
+                            try {
+                                UUID ownerUuid = UUID.fromString(ownerUuidStr);
+                                spawnerOwners.put(locStr, ownerUuid);
+                            } catch (IllegalArgumentException e) {
+                                plugin.getLogger().warning("Invalid UUID in spawners.yml for " + locStr + ": " + ownerUuidStr);
+                            }
+                        } else {
+                            plugin.getLogger().warning("Empty UUID in spawners.yml for " + locStr + ", skipping owner.");
+                        }
+                    }
+                    
+                    // Load inventory
+                    Inventory inv = Bukkit.createInventory(null, 54, "Skeleton Spawner");
+                    if (config.contains("spawners." + locStr + ".inventory")) {
+                        List<?> itemsList = config.getList("spawners." + locStr + ".inventory");
+                        if (itemsList != null) {
+                            for (int i = 0; i < Math.min(itemsList.size(), 54); i++) {
+                                Object itemObj = itemsList.get(i);
+                                if (itemObj instanceof ItemStack) {
+                                    inv.setItem(i, (ItemStack) itemObj);
+                                }
                             }
                         }
                     }
+                    spawnerInventories.put(locStr, inv);
                 }
-                spawnerInventories.put(locStr, inv);
             }
         }
         
@@ -195,17 +419,23 @@ public class SpawnerManager {
     }
     
     public void saveSpawners() {
+        // Backwards-compatible entry point: do a safe snapshot + async write.
+        requestSave();
+    }
+
+    private void saveSpawnersSnapshot(Set<String> placedSnapshot, Map<String, UUID> ownersSnapshot, Map<String, List<ItemStack>> inventorySnapshot) {
         File file = new File(plugin.getDataFolder(), "spawners.yml");
         FileConfiguration config = new YamlConfiguration();
         
-        for (String locStr : playerPlacedSpawners) {
-            Inventory inv = spawnerInventories.get(locStr);
-            if (inv != null) {
-                List<ItemStack> items = new ArrayList<>();
-                for (int i = 0; i < 54; i++) {
-                    ItemStack item = inv.getItem(i);
-                    items.add(item != null ? item.clone() : null);
-                }
+        for (String locStr : placedSnapshot) {
+            // Save owner UUID
+            UUID ownerUuid = ownersSnapshot.get(locStr);
+            if (ownerUuid != null) {
+                config.set("spawners." + locStr + ".owner", ownerUuid.toString());
+            }
+            
+            List<ItemStack> items = inventorySnapshot.get(locStr);
+            if (items != null) {
                 config.set("spawners." + locStr + ".inventory", items);
             }
         }

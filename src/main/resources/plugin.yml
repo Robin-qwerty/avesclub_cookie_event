@@ -2,7 +2,7 @@ name: CookieEvent
 version: '${project.version}'
 main: com.cookieevent.CookieEventPlugin
 api-version: '1.21'
-author: CookieEvent
+author: Robinaves
 description: Cookie collection event plugin
 
 commands:
@@ -28,10 +28,39 @@ commands:
   help:
     description: Show help information
     usage: /help
+  rules:
+    description: Show server rules
+    usage: /rules
+    aliases: [regels]
   discord:
     description: Show Discord server link
     usage: /discord
     aliases: [dc]
+  spawn:
+    description: Teleport to spawn
+    usage: /spawn
+  nv:
+    description: Toggle night vision
+    usage: /nv
+    aliases: [nightvision]
+  gamma:
+    description: Toggle night vision
+    usage: /gamma
+    aliases: [gama]
+  helpme:
+    description: Request help from staff
+    usage: /helpme
+    aliases: [hilfe]
+  deadlogs:
+    description: View death logs
+    usage: /deadlogs [page] or /deadlogs inv <deathid>
+  undo:
+    description: Restore your saved inventory
+    usage: /undo
+    aliases: [dl]
+  spec:
+    description: Enter spectator mode
+    usage: /spec
 
 permissions:
   cookieevent.admin:
@@ -60,5 +89,26 @@ permissions:
     default: op
   cookieevent.admin.removecookies:
     description: Permission to remove cookies from teams
+    default: op
+  cookieevent.help.respond:
+    description: Permission to receive help requests from players
+    default: op
+  cookieevent.admin.playerinfo:
+    description: Permission to view player information
+    default: op
+  cookieevent.admin.deadlogs:
+    description: Permission to view death logs
+    default: op
+  cookieevent.admin.chest:
+    description: Permission to open any protected chest
+    default: op
+  cookieevent.admin.spawner:
+    description: Permission to open/break any protected spawner
+    default: op
+  cookieevent.admin.spec:
+    description: Permission to use spectator mode
+    default: op
+  cookieevent.admin.region:
+    description: Permission to manage team regions (teleport to claims, unclaim)
     default: op
 

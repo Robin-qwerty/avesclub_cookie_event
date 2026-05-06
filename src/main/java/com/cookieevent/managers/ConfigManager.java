@@ -60,6 +60,33 @@ public class ConfigManager {
             });
         }
         
+        // Rules message
+        if (!config.contains("rules")) {
+            config.set("rules", new String[]{
+                "&6=== Server Rules ===",
+                "&e1. Be respectful to other players",
+                "&e2. No cheating or exploiting",
+                "&e3. No griefing or stealing",
+                "&e4. Follow staff instructions",
+                "&e5. Have fun and enjoy the event!"
+            });
+        }
+        
+        // Welcome message
+        if (!config.contains("welcome_message")) {
+            config.set("welcome_message", "&aHallo, stelle sicher, dass du die &e/regels &abefolgst und sammle so viele Cookies wie möglich!\n&aAuch &e/help &afür Hilfe");
+        }
+        
+        // Spawn location
+        if (!config.contains("spawn.location")) {
+            config.set("spawn.location.world", "world");
+            config.set("spawn.location.x", 0.5);
+            config.set("spawn.location.y", 64);
+            config.set("spawn.location.z", 0.5);
+            config.set("spawn.location.yaw", 0.0);
+            config.set("spawn.location.pitch", 0.0);
+        }
+        
         // Spawn protection
         if (!config.contains("spawn.corner1")) {
             config.set("spawn.corner1.world", "world");
@@ -78,6 +105,54 @@ public class ConfigManager {
         if (!config.contains("spawner.bones_per_minute")) {
             config.set("spawner.bones_per_minute", 10);
         }
+        
+        // Team size based generation
+        if (!config.contains("spawner.teamsizebasedgenerating")) {
+            config.set("spawner.teamsizebasedgenerating", false);
+        }
+        
+        // Default team size generation rates (if teamsizebasedgenerating is enabled)
+        if (!config.contains("spawner.teamsize.1")) {
+            config.set("spawner.teamsize.1", 5);
+        }
+        if (!config.contains("spawner.teamsize.2")) {
+            config.set("spawner.teamsize.2", 8);
+        }
+        if (!config.contains("spawner.teamsize.3")) {
+            config.set("spawner.teamsize.3", 10);
+        }
+        if (!config.contains("spawner.teamsize.4")) {
+            // Example: Use "-10%" for 10% reduction, or a number like "12" for fixed amount
+            config.set("spawner.teamsize.4", "-10%");
+        }
+        if (!config.contains("spawner.teamsize.5")) {
+            config.set("spawner.teamsize.5", 15);
+        }
+        if (!config.contains("spawner.teamsize.6")) {
+            config.set("spawner.teamsize.6", 18);
+        }
+        
+        // Scoreboard enabled/disabled
+        if (!config.contains("scoreboard.enabled")) {
+            config.set("scoreboard.enabled", true);
+        }
+        
+        // Protected entities in claimed regions (entities that cannot be killed)
+        if (!config.contains("region.protected_entities")) {
+            config.set("region.protected_entities", new String[]{
+                "VILLAGER",
+                "SHEEP",
+                "COW"
+            });
+        }
+    }
+    
+    public java.util.List<String> getProtectedEntities() {
+        return config.getStringList("region.protected_entities");
+    }
+    
+    public boolean isScoreboardEnabled() {
+        return config.getBoolean("scoreboard.enabled", true);
     }
     
     public void saveConfig() {
@@ -104,6 +179,36 @@ public class ConfigManager {
         } else {
             return new String[]{"Help message not configured"};
         }
+    }
+    
+    public String[] getRulesMessage() {
+        if (config.isList("rules")) {
+            return config.getStringList("rules").toArray(new String[0]);
+        } else if (config.isString("rules")) {
+            return new String[]{config.getString("rules")};
+        } else {
+            return new String[]{"Rules not configured"};
+        }
+    }
+    
+    public String getWelcomeMessage() {
+        return config.getString("welcome_message", "&aWillkommen!");
+    }
+    
+    public org.bukkit.Location getSpawnLocation() {
+        String worldName = config.getString("spawn.location.world", "world");
+        org.bukkit.World world = plugin.getServer().getWorld(worldName);
+        if (world == null) {
+            world = plugin.getServer().getWorlds().get(0); // Fallback to first world
+        }
+        
+        double x = config.getDouble("spawn.location.x", 0.5);
+        double y = config.getDouble("spawn.location.y", 64);
+        double z = config.getDouble("spawn.location.z", 0.5);
+        float yaw = (float) config.getDouble("spawn.location.yaw", 0.0);
+        float pitch = (float) config.getDouble("spawn.location.pitch", 0.0);
+        
+        return new org.bukkit.Location(world, x, y, z, yaw, pitch);
     }
 }
 

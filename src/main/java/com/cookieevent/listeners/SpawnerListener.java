@@ -24,7 +24,7 @@ public class SpawnerListener implements Listener {
     @EventHandler(priority = EventPriority.HIGH)
     public void onBlockPlace(BlockPlaceEvent event) {
         if (event.getBlock().getType() == Material.SPAWNER) {
-            spawnerManager.registerPlayerPlacedSpawner(event.getBlock().getLocation());
+            spawnerManager.registerPlayerPlacedSpawner(event.getBlock().getLocation(), event.getPlayer());
         }
     }
     
@@ -34,15 +34,53 @@ public class SpawnerListener implements Listener {
         if (block.getType() == Material.SPAWNER) {
             if (spawnerManager.isPlayerPlacedSpawner(block.getLocation())) {
                 Player player = event.getPlayer();
+                
+                // Check if player can break this spawner
+                if (!spawnerManager.canAccessSpawner(block.getLocation(), player)) {
+                    event.setCancelled(true);
+                    player.sendMessage(org.bukkit.ChatColor.RED + "You don't have permission to break this spawner!");
+                    return;
+                }
+                
                 ItemStack itemInHand = player.getInventory().getItemInMainHand();
                 
-                // Check if player has silk touch
-                if (itemInHand != null && itemInHand.getType() != Material.AIR) {
-                    if (itemInHand.getEnchantments().containsKey(org.bukkit.enchantments.Enchantment.SILK_TOUCH)) {
-                        // Drop spawner
-                        block.getWorld().dropItemNaturally(block.getLocation(), new ItemStack(Material.SPAWNER));
+                // Creative mode players can break spawners without silk touch
+                if (player.getGameMode() == org.bukkit.GameMode.CREATIVE) {
+                    // Creative mode - allow breaking without silk touch
+                } else {
+                    // Check if player has silk touch
+                    boolean hasSilkTouch = false;
+                    if (itemInHand != null && itemInHand.getType() != Material.AIR) {
+                        if (itemInHand.getEnchantments().containsKey(org.bukkit.enchantments.Enchantment.SILK_TOUCH)) {
+                            hasSilkTouch = true;
+                        }
+                    }
+                    
+                    // Also check offhand for silk touch
+                    if (!hasSilkTouch) {
+                        ItemStack offhand = player.getInventory().getItemInOffHand();
+                        if (offhand != null && offhand.getType() != Material.AIR) {
+                            if (offhand.getEnchantments().containsKey(org.bukkit.enchantments.Enchantment.SILK_TOUCH)) {
+                                hasSilkTouch = true;
+                            }
+                        }
+                    }
+                    
+                    // Require silk touch to break spawner (unless creative)
+                    if (!hasSilkTouch) {
+                        event.setCancelled(true);
+                        player.sendMessage(org.bukkit.ChatColor.RED + "You need Silk Touch to break this spawner!");
+                        return;
                     }
                 }
+                
+                // Player has silk touch - allow breaking
+                // Cancel default drops (XP and items)
+                event.setDropItems(false);
+                event.setExpToDrop(0);
+                
+                // Drop spawner manually
+                block.getWorld().dropItemNaturally(block.getLocation(), new ItemStack(Material.SPAWNER));
                 
                 // Remove spawner from tracking
                 spawnerManager.removeSpawner(block.getLocation());
@@ -62,8 +100,16 @@ public class SpawnerListener implements Listener {
         }
         
         if (spawnerManager.isPlayerPlacedSpawner(block.getLocation())) {
-            event.setCancelled(true);
             Player player = event.getPlayer();
+            
+            // Check if player can access this spawner
+            if (!spawnerManager.canAccessSpawner(block.getLocation(), player)) {
+                event.setCancelled(true);
+                player.sendMessage(org.bukkit.ChatColor.RED + "You don't have permission to open this spawner!");
+                return;
+            }
+            
+            event.setCancelled(true);
             org.bukkit.inventory.Inventory inv = spawnerManager.getSpawnerInventory(block.getLocation());
             if (inv != null) {
                 player.openInventory(inv);
@@ -113,11 +159,9 @@ public class SpawnerListener implements Listener {
     @EventHandler
     public void onInventoryClose(InventoryCloseEvent event) {
         if (event.getView().getTitle().equals("Skeleton Spawner")) {
-            // Save spawner inventory when closed (async to not block)
-            org.bukkit.Bukkit.getScheduler().runTaskAsynchronously(
-                spawnerManager.getPlugin(),
-                () -> spawnerManager.saveSpawners()
-            );
+            // Save spawner inventory when closed.
+            // Snapshot must be taken on the main thread; file write happens async inside SpawnerManager.
+            spawnerManager.requestSave();
         }
     }
 }
